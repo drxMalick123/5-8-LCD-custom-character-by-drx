@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>LCD 5x8 Custom Char Editor</title>
+  <style>
+    :root{--cell-size:36px;--gap:6px}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;margin:20px;background:#0f172a;color:#e6eef8}
+    h1{font-size:20px;margin:0 0 12px}
+    .wrap{display:flex;gap:24px;align-items:flex-start}
+    .board{background:#464646;padding:18px;border-radius:12px;box-shadow:0 6px 18px rgba(2,8,23,.6)}
+    .grid{display:grid;grid-template-columns:repeat(5,var(--cell-size));grid-auto-rows:var(--cell-size);gap:var(--gap)}
+    .cell{width:var(--cell-size);height:var(--cell-size);display:grid;place-items:center;border-radius:6px;background:#071029;cursor:pointer;user-select:none;box-shadow:inset 0 -2px 0 rgba(255,255,255,0.02)}
+    .cell.on{background:#ffd166;color:#06203a;box-shadow:0 6px 18px rgba(255,209,102,.12), inset 0 -2px 0 rgba(255,255,255,.06)}
+    .controls{display:flex;flex-direction:column;gap:8px;margin-left:6px}
+    button{background:#0b1220;color:#e6eef8;border:0;padding:8px 10px;border-radius:8px;cursor:pointer}
+    button:hover{filter:brightness(1.08)}
+    .output{background:#071029;padding:12px;border-radius:8px;min-width:320px}
+    pre{margin:0;white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+    .row-label{font-size:12px;color:#9fb3d6;margin-bottom:6px}
+    .small{font-size:12px;color:#9fb3d6}
+    .top-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+    .preview{background:#02102a;padding:12px;border-radius:8px}
+    .pixel{width:14px;height:14px;border-radius:3px;margin:2px;background:#071029}
+    .pixel.on{background:#ffd166}
+    .grid-wrap{display:flex;flex-direction:column;gap:6px}
+    .footer{margin-top:14px;color:#9fb3d6;font-size:13px}
+  </style>
+</head>
+<body>
+  <h1>LCD 5×8 Custom Char Editor ✨</h1>
+  <div class="wrap">
+    <div class="board">
+      <div class="top-row">
+        <div class="grid" id="grid"></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button id="clearBtn">Clear 🧹</button>
+        <button id="invertBtn">Invert 🔁</button>
+        <button id="randomBtn">Random 🎲</button>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="output">
+        <div class="row-label">Generated array (copy to Arduino):</div>
+        <pre id="result">a = { }</pre>
+        <div style="height:8px"></div>
+        <button id="copyBtn">Copy to clipboard 📋</button>
+        <div style="height:12px"></div>
+        <div class="row-label">Rows (top → bottom):</div>
+        <pre id="rows">// click cells on the left</pre>
+      </div>
+
+      <div class="preview" id="previewArea">
+        <div class="small">Preview:</div>
+        <div id="preview" style="display:grid;grid-template-columns:repeat(5,18px);gap:4px;margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">How to use: click boxes to toggle 🖱️ → see binary rows and `a = { ... }` → copy & paste into Arduino. 👍</div>
+
+  <script>
+    // build 5x8 grid
+    const cols = 5, rows = 8;
+    const gridEl = document.getElementById('grid');
+    const rowsEl = document.getElementById('rows');
+    const resultEl = document.getElementById('result');
+    const previewEl = document.getElementById('preview');
+
+    // create 2D array state
+    let state = Array.from({length: rows}, ()=> Array(cols).fill(0));
+
+    function buildGrid(){
+      gridEl.innerHTML = '';
+      for(let r=0;r<rows;r++){
+        for(let c=0;c<cols;c++){
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          cell.dataset.r = r; cell.dataset.c = c;
+          cell.addEventListener('click', ()=>{
+            state[r][c] = state[r][c] ? 0 : 1;
+            updateUI();
+          });
+          gridEl.appendChild(cell);
+        }
+      }
+    }
+
+    function updateUI(){
+      // update grid cells
+      const cells = gridEl.children;
+      for(let i=0;i<cells.length;i++){
+        const r = parseInt(cells[i].dataset.r,10);
+        const c = parseInt(cells[i].dataset.c,10);
+        if(state[r][c]) cells[i].classList.add('on'); else cells[i].classList.remove('on');
+      }
+      // update rows text
+      const rowLines = state.map(row=>{
+        // leftmost cell is MSB (bit4), rightmost is LSB (bit0)
+        const bits = row.map(x=>x? '1':'0').join('');
+        // compute numeric value
+        let val = 0;
+        for(let i=0;i<row.length;i++) if(row[i]) val += 1 << (cols-1-i);
+        return {bits, val};
+      });
+
+      rowsEl.textContent = rowLines.map((r,i)=>`${i}: ${r.bits}  -> ${r.val}`).join('\n');
+
+      // build Arduino-friendly array (0bXXXXX)
+      const arr = rowLines.map(r=> '0b' + r.bits);
+      resultEl.textContent = `a = { ${arr.join(', ')} }`;
+
+      // update preview small pixels
+      previewEl.innerHTML = '';
+      for(let r=0;r<rows;r++){
+        for(let c=0;c<cols;c++){
+          const p = document.createElement('div'); p.className='pixel'+(state[r][c]? ' on':'');
+          previewEl.appendChild(p);
+        }
+      }
+    }
+
+    // controls
+    document.getElementById('clearBtn').addEventListener('click', ()=>{
+      state = state.map(row=>row.map(_=>0)); updateUI();
+    });
+    document.getElementById('invertBtn').addEventListener('click', ()=>{
+      state = state.map(row=>row.map(x=> x?0:1)); updateUI();
+    });
+    document.getElementById('randomBtn').addEventListener('click', ()=>{
+      state = state.map(row=>row.map(_=> Math.random()>0.6?1:0)); updateUI();
+    });
+    document.getElementById('copyBtn').addEventListener('click', async ()=>{
+      try{
+        await navigator.clipboard.writeText(resultEl.textContent);
+        alert('Copied! ✅');
+      }catch(e){
+        prompt('Copy this text:', resultEl.textContent);
+      }
+    });
+
+    // initialize
+    buildGrid();
+
+    // if user provided example, load it
+    const example = [
+      0b11111,
+      0b11011,
+      0b10001,
+      0b10001,
+      0b10001,
+      0b11111,
+      0b11111,
+      0b00000
+    ];
+
+    function loadFromArray(arr){
+      for(let r=0;r<rows;r++){
+        const v = arr[r] || 0;
+        for(let c=0;c<cols;c++){
+          const bit = (v >> (cols-1-c)) & 1;
+          state[r][c] = bit;
+        }
+      }
+      updateUI();
+    }
+
+    loadFromArray(example);
+
+  </script>
+</body>
+</html>
